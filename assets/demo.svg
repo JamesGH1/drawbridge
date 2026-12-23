@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" font-family="-apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif">
+<title>Drawbridge: tabs slide out over the page</title>
+<!-- A drawing with made-up tabs. One round takes 9 seconds; with "reduce motion" on, it stands still with the panel out. -->
+<style>
+  .panel { animation: panel 9s infinite; }
+  @keyframes panel { 0%, 20% { transform: translateX(-290px); animation-timing-function: cubic-bezier(.16,1,.3,1) } 24%, 66% { transform: none; animation-timing-function: cubic-bezier(.4,0,1,1) } 69%, 100% { transform: translateX(-290px) } }
+  .hand { animation: hand 9s infinite cubic-bezier(.45,.05,.3,1); }
+  @keyframes hand { 0%, 7% { transform: translate(470px, 290px) } 18%, 27% { transform: translate(13px, 236px) } 37%, 52% { transform: translate(176px, 207px) } 62%, 100% { transform: translate(470px, 290px) } }
+  .old { animation: old 9s infinite step-end; } .new { animation: new 9s infinite step-end; }
+  @keyframes old { 0% { opacity: 1 } 43% { opacity: 0 } 97% { opacity: 1 } }
+  @keyframes new { 0% { opacity: 0 } 43% { opacity: 1 } 97% { opacity: 0 } }
+  .lit { animation: lit 9s infinite step-end; }
+  @keyframes lit { 0% { opacity: 0 } 33% { opacity: 1 } 43% { opacity: 0 } }
+  .press { transform-origin: 176px 207px; animation: press 9s infinite ease-out; }
+  @keyframes press { 0%, 42% { opacity: 0; transform: scale(.3) } 43% { opacity: .5 } 49%, 100% { opacity: 0; transform: scale(1.6) } }
+  @media (prefers-reduced-motion: reduce) { .panel, .hand, .old, .new, .lit, .press { animation: none } .hand { transform: translate(176px, 207px) } .new, .press { opacity: 0 } }
+</style>
+<defs>
+  <clipPath id="window"><rect x="10" y="10" width="700" height="420" rx="12"/></clipPath>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="2" dy="1" stdDeviation="9" flood-opacity=".38"/></filter>
+</defs>
+<g clip-path="url(#window)">
+  <rect x="10" y="10" width="700" height="420" fill="#fbfbf9"/>
+  <rect x="10" y="10" width="700" height="42" fill="#ebebe8"/>
+  <circle cx="30" cy="31" r="5.5" fill="#ff5f57"/><circle cx="49" cy="31" r="5.5" fill="#febc2e"/><circle cx="68" cy="31" r="5.5" fill="#28c840"/>
+  <rect x="215" y="20" width="290" height="22" rx="7" fill="#dcdcd8"/>
+  <g font-size="12" fill="#444" text-anchor="middle"><text class="old" x="360" y="35.5">wikipedia.org</text><text class="new" x="360" y="35.5" opacity="0">youtube.com</text></g>
+  <g class="old">
+    <rect x="70" y="84" width="230" height="20" rx="4" fill="#3f3f46"/><rect x="70" y="114" width="580" height="1" fill="#d6d6d2"/>
+    <rect x="500" y="132" width="150" height="112" rx="4" fill="#d9dcd6"/><path d="M500 218q38-46 75 0t75 0v26H500z" fill="#a9b4ab"/>
+    <g fill="#d6d6d2">
+      <rect x="70" y="134" width="400" height="8" rx="4"/>
+      <rect x="70" y="154" width="412" height="8" rx="4"/>
+      <rect x="70" y="174" width="380" height="8" rx="4"/>
+      <rect x="70" y="194" width="405" height="8" rx="4"/>
+      <rect x="70" y="214" width="396" height="8" rx="4"/>
+      <rect x="70" y="234" width="350" height="8" rx="4"/>
+      <rect x="70" y="274" width="408" height="8" rx="4"/>
+      <rect x="70" y="294" width="390" height="8" rx="4"/>
+      <rect x="70" y="314" width="412" height="8" rx="4"/>
+      <rect x="70" y="334" width="300" height="8" rx="4"/>
+    </g>
+  </g>
+  <g class="new" opacity="0">
+    <rect x="70" y="78" width="400" height="225" rx="8" fill="#25282b"/><g stroke="#8c969e" fill="none" stroke-linecap="round"><path d="M125 268V138M415 268V138" stroke-width="16"/><path d="M125 236L250 176M415 236L290 176" stroke-width="8"/><path d="M125 146L250 176M415 146L290 176" stroke-width="2"/><path d="M90 268h70M380 268h70" stroke-width="8"/></g><path d="M165 276q26-9 52 0t52 0 52 0 54 0" stroke="#5b7f93" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <rect x="70" y="318" width="290" height="15" rx="4" fill="#3f3f46"/><rect x="70" y="344" width="180" height="8" rx="4" fill="#d6d6d2"/><rect x="70" y="372" width="400" height="8" rx="4" fill="#d6d6d2"/><rect x="70" y="392" width="350" height="8" rx="4" fill="#d6d6d2"/>
+    <g fill="#d9dcd6"><rect x="490" y="78" width="96" height="54" rx="5"/><rect x="490" y="144" width="96" height="54" rx="5"/><rect x="490" y="210" width="96" height="54" rx="5"/></g>
+    <g fill="#d6d6d2"><rect x="596" y="84" width="84" height="8" rx="4"/><rect x="596" y="100" width="60" height="8" rx="4"/><rect x="596" y="150" width="84" height="8" rx="4"/><rect x="596" y="166" width="66" height="8" rx="4"/><rect x="596" y="216" width="84" height="8" rx="4"/><rect x="596" y="232" width="52" height="8" rx="4"/></g>
+  </g>
+  <g class="panel">
+    <rect x="18" y="60" width="264" height="362" rx="14" fill="#2e2e2e" filter="url(#soft)"/>
+    <rect x="18.25" y="60.25" width="263.5" height="361.5" rx="13.75" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width=".5"/>
+    <g font-size="10" font-weight="700" fill="#fff" text-anchor="middle">
+      <rect x="36" y="74" width="17" height="17" rx="4.2" fill="#ad4e73"/><text x="44.5" y="86">W</text>
+      <rect x="62" y="74" width="17" height="17" rx="4.2" fill="#ad874e"/><text x="70.5" y="86">Y</text>
+      <rect x="88" y="74" width="17" height="17" rx="4.2" fill="#ad4e5c"/><text x="96.5" y="86">G</text>
+      <rect x="114" y="74" width="17" height="17" rx="4.2" fill="#994ead"/><text x="122.5" y="86">A</text>
+      <rect x="140" y="74" width="17" height="17" rx="4.2" fill="#ad814e"/><text x="148.5" y="86">A</text>
+      <rect x="166" y="74" width="17" height="17" rx="4.2" fill="#ad4eaa"/><text x="174.5" y="86">O</text>
+    </g>
+    <path d="M195.5 82.5h10M200.5 77.5v10" stroke="#fff" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M36 102h228" stroke="#fff" stroke-opacity=".14"/>
+    <rect class="old" x="26" y="112" width="248" height="36" rx="9" fill="#fff" fill-opacity=".16"/>
+    <rect class="new" x="26" y="188" width="248" height="36" rx="9" fill="#fff" fill-opacity=".2" opacity="0"/>
+    <rect class="lit" x="26" y="188" width="248" height="36" rx="9" fill="#fff" fill-opacity=".09" opacity="0"/>
+    <rect x="36" y="120" width="20" height="20" rx="5" fill="#ad4e73"/><text x="46" y="134" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">W</text><text x="65" y="134.5" font-size="13" fill="#fff" fill-opacity=".9">Drawbridge - Wikipedia</text>
+    <rect x="36" y="158" width="20" height="20" rx="5" fill="#ad4e5c"/><text x="46" y="172" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">G</text><text x="65" y="172.5" font-size="13" fill="#fff" fill-opacity=".9">Pull requests · GitHub</text>
+    <rect x="36" y="196" width="20" height="20" rx="5" fill="#ad874e"/><text x="46" y="210" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">Y</text><text x="65" y="210.5" font-size="13" fill="#fff" fill-opacity=".9">How drawbridges work - YouTube</text>
+    <rect x="36" y="234" width="20" height="20" rx="5" fill="#ad4e7c"/><text x="46" y="248" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">B</text><text x="65" y="248.5" font-size="13" fill="#fff" fill-opacity=".9">The night sky in December - BBC</text>
+    <rect x="36" y="272" width="20" height="20" rx="5" fill="#ad814e"/><text x="46" y="286" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">A</text><text x="65" y="286.5" font-size="13" fill="#fff" fill-opacity=".9">Old engineering books - Internet…</text>
+    <rect x="36" y="310" width="20" height="20" rx="5" fill="#ad4eaa"/><text x="46" y="324" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">O</text><text x="65" y="324.5" font-size="13" fill="#fff" fill-opacity=".9">Bridges nearby - OpenStreetMap</text>
+  </g>
+  <circle class="press" cx="176" cy="207" r="14" fill="none" stroke="#fff" stroke-width="2" opacity="0"/>
+  <g class="hand"><path d="M0 0v17l4.2-3.9 2.7 6.3 2.9-1.3-2.7-6.1 5.8-.5z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></g>
+</g>
+<rect x="10.5" y="10.5" width="699" height="419" rx="11.5" fill="none" stroke="#000" stroke-opacity=".18"/>
+</svg>

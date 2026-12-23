@@ -1,0 +1,10 @@
+# Runs the rule check on every change. No outside actions: the code is fetched with plain git.
+name: check
+on: [push, pull_request]
+permissions: {}
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_REF" && git checkout -q FETCH_HEAD
+      - run: tools/check.sh

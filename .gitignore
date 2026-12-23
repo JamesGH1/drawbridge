@@ -1,0 +1,5 @@
+.DS_Store
+.build/
+
+# Website logos belong to their owners: fetched on your own machine by tools/get-icons.py
+app/Icons/

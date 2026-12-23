@@ -1,0 +1,39 @@
+# One website per line: the icons packed into the app. The name also covers what stands before it (mail.google.com falls back to google.com).
+# Run tools/get-icons.py after a change (--again fetches those you have once more), then build again. An optional second word is an exact icon address.
+apple.com
+archive.org
+arstechnica.com
+arxiv.org
+bbc.com
+claude.ai
+chatgpt.com
+developer.apple.com
+developer.mozilla.org
+discord.com
+docs.google.com https://ssl.gstatic.com/images/branding/product/2x/docs_2020q4_48dp.png
+drive.google.com https://ssl.gstatic.com/images/branding/product/2x/drive_2020q4_48dp.png
+duolingo.com
+figma.com
+github.com
+gitlab.com
+google.com
+icloud.com
+imdb.com
+instagram.com
+linkedin.com
+mail.google.com https://ssl.gstatic.com/images/branding/product/2x/gmail_2020q4_48dp.png
+medium.com
+microsoft.com
+netflix.com
+news.ycombinator.com
+notion.so
+nytimes.com
+openstreetmap.org
+reddit.com
+spotify.com
+stackoverflow.com
+theverge.com
+twitch.tv
+wikipedia.org
+x.com
+youtube.com
