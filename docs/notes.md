@@ -5,8 +5,16 @@ What it took to build a panel over Safari, in case it saves somebody a day. **[s
 
 ## Safari's tabs
 
-- They cannot be hidden. The tab layouts are Separate, Compact and Vertical, and hiding the tabs would not make the page taller: they share their row
-  with the address [seen]. An extension cannot do it either: no `tabs.hide`, no `sidebarAction` (MDN) [read].
+- **They can be hidden, all of them,** though Safari's settings offer only Separate, Compact and Vertical [seen]. Safari 27.3 keeps the layout as a number, `TabBarStyle` (0, 1, 2), and
+  doesn't check it. With 3 none of its three tab bars feels meant: no row, no icon column, just the toolbar, and the page over the whole width.
+  - To look at it once, saving nothing: quit Safari, then `open -a Safari --args -TabBarStyle 3`.
+  - To keep it: `defaults write com.apple.Safari TabBarStyle -int 3`, then start Safari again. macOS refuses this unless the terminal has Full Disk Access (System Settings > Privacy & Security). That
+    opens **all** your files to everything you run in that terminal, so give it for this one line and take it back. Leave `sshd-keygen-wrapper` off in that list: it opens
+    them to everybody who comes in over the network.
+  - To undo it: View > Tab Layout, and choose one.
+  - Its price: no promise from Apple, so an update may end it; and with no tabs on the screen you need another way to them (Drawbridge, Ctrl-Tab, Shift-Cmd-\).
+- It does not make the page taller: tabs in Compact share their row with the address [seen]. An extension can't hide them: no `tabs.hide`, no `sidebarAction` (MDN) [read].
+- How it was found: `dyld_info -disassemble` and `-section __TEXT __cstring` read Safari's framework straight out of macOS's shared cache, by its path under `/System/Library/PrivateFrameworks`.
 - **Moving a tab from outside loads its page again,** with a new process, every time (7 moves, simple and real websites) [seen]. That loses a half-filled
   form. So Drawbridge keeps an order of its own and never tells Safari.
 - Closing a tab from outside takes about 20 ms, and the tab in front stays in front [seen].
@@ -46,12 +54,20 @@ Read in the browsers' source or notes in December 2026, not tried in them.
 
 The top complaint everywhere is a panel that opens by accident.
 
-## Which tab is playing sound?
+## Which tab is playing sound, and muting it
 
-All [read], nothing tried yet.
+- Safari's dictionary has nothing about sound, and macOS's own ways (`IOPMCopyAssertionsByProcess`, Core Audio's process list) name Safari's one shared sound process, not the tab [read].
+- **An extension without any permission for websites can do both** [seen]: `audible` and `mutedInfo` come with every tab, address and title are left out, and `tabs.update(id, { muted: true })` is Safari's own
+  mute. A muted tab still counts as `audible`. Safari sends no event when sound begins or ends, so it has to ask: about 1 ms.
+- Give it no button: a click on one hands the extension that tab's title and address [seen: the title].
+- `lastFocusedWindow` skips a private window the extension may not see, and names the one behind it: look at `focused` [read in WebKit]. `windows.getLastFocused` throws "Window not found" in a profile
+  without a window [seen].
 
-- Safari's dictionary has nothing about sound. It has a hidden `pid` for each tab (code `wpid`): the process of its page.
-- While a page plays, WebKit raises a RunningBoard assertion called "WebKit Media Playback", and `IOPMCopyAssertionsByProcess` lists it without a permission. In
-  the samples we found it names Safari and its shared GPU process, not the page's own. It is said to stay about 5 s after a pause.
-- Core Audio's process list shows one process for all of Safari's sound: `com.apple.WebKit.GPU`.
-- A web extension gets `audible` for each tab, by WebKit's code even without access to the website (address and title are then left out).
+### From the extension to the app, without a developer team
+
+- An app group is refused to an extension that is signed without a team ("Group containers identifiers should be prefixed by requestor's team ID"), though a plain sealed app gets it [seen]. What
+  works: one named port, with `com.apple.security.temporary-exception.mach-register.global-name` for the app, `...mach-lookup.global-name` for the extension, and `CFMessagePort` [seen].
+- To the extension: `SFSafariApplication.dispatchMessage`. It is dear, about 40 ms of work in Safari's helpers each time, so send few [seen].
+- **Hold the port of `runtime.connectNative` in a variable outside any function.** Safari holds it only weakly: kept inside a function, it goes at the next memory cleaning, a second or two later, without a word,
+  and no message arrives any more [seen, and read in `WebExtensionAPIPortCocoa.mm`].
+- A page that stays loaded (manifest version 2, `persistent`) hears every message; a sleeping one misses them [read].

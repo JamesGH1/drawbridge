@@ -165,6 +165,66 @@ struct Badge: Equatable {
     }
 }
 
+/// The one colour a site is known by, for its sound sign: the strongest in its icon. A black and white icon gives a grey.
+struct Tone: Equatable {
+    /// Both 0 to 1.
+    private(set) var hue = 0.0, saturation = 0.0
+
+    init(hue: Double, saturation: Double) { (self.hue, self.saturation) = (hue, saturation) }
+
+    /// `pixels`: red, green, blue, alpha of each, 0 to 255, the colours already multiplied by alpha.
+    init(pixels: [UInt8]) {
+        var weights = [Double](repeating: 0, count: 24), strengths = weights, x = weights, y = weights, solid = 0.0
+        for n in stride(from: 0, to: pixels.count - 3, by: 4) where pixels[n + 3] > 127 {
+            solid += 1
+            let colour = (0..<3).map { Double(pixels[n + $0]) / Double(pixels[n + 3]) }, most = colour.max()!, range = most - colour.min()!
+            // Greys, and what is nearly black, have no colour to speak of.
+            guard most > 0.2, range / most > 0.25 else { continue }
+            let (r, g, b) = (colour[0], colour[1], colour[2])
+            let turn = (most == r ? (g - b) / range : most == g ? 2 + (b - r) / range : 4 + (r - g) / range) / 6, hue = turn - turn.rounded(.down)
+            let bin = min(Int(hue * 24), 23), weight = range
+            weights[bin] += weight
+            strengths[bin] += weight * range / most
+            x[bin] += weight * cos(hue * 2 * .pi)
+            y[bin] += weight * sin(hue * 2 * .pi)
+        }
+        // A colour that lies across two bins counts as one.
+        func both(_ list: [Double], _ n: Int) -> Double { list[n] + list[(n + 1) % 24] }
+        guard let best = (0..<24).max(by: { both(weights, $0) < both(weights, $1) }), both(weights, best) > solid * 0.02 else { return }
+        let angle = atan2(both(y, best), both(x, best)) / (2 * .pi)
+        hue = angle - angle.rounded(.down)
+        saturation = both(strengths, best) / both(weights, best)
+    }
+
+    enum Use: Double {
+        /// How light it has to be there, 0 to 1 (the relative luminance of WCAG): well seen on the panel, dark or light, or as a tile behind white.
+        case onDark = 0.27, onLight = 0.13, behindWhite = 0.16
+    }
+
+    /// Red, green and blue, 0 to 1: always this hue, and as light as the place needs.
+    func colour(_ use: Use) -> [Double] {
+        func mixed(_ saturation: Double, _ brightness: Double) -> [Double] {
+            [5.0, 3, 1].map { n in
+                let k = (n + hue * 6).truncatingRemainder(dividingBy: 6)
+                return brightness * (1 - saturation * max(0, min(k, 4 - k, 1)))
+            }
+        }
+        /// The middle between too dark and too light, found by halving.
+        func find(_ make: (Double) -> [Double]) -> [Double] {
+            var low = 0.0, high = 1.0
+            for _ in 0..<16 { let middle = (low + high) / 2; if Self.luminance(make(middle)) < use.rawValue { low = middle } else { high = middle } }
+            return make(low)
+        }
+        let strong = saturation == 0 ? 0 : min(max(saturation, 0.6), 0.9)
+        // Blue is dark even at its brightest: then it gets paler instead.
+        return Self.luminance(mixed(strong, 1)) >= use.rawValue ? find { mixed(strong, $0) } : find { mixed(strong * (1 - $0), 1) }
+    }
+
+    static func luminance(_ colour: [Double]) -> Double {
+        zip(colour, [0.2126, 0.7152, 0.0722]).reduce(0) { $0 + $1.1 * ($1.0 <= 0.04045 ? $1.0 / 12.92 : pow(($1.0 + 0.055) / 1.055, 2.4)) }
+    }
+}
+
 /// Moving one entry to another place in a list, as a drag does.
 func moving<T>(_ list: [T], from: Int, to: Int) -> [T] {
     guard list.indices.contains(from), list.indices.contains(to) else { return list }

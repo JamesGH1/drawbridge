@@ -24,7 +24,7 @@ struct Favourite: Equatable {
     /// The name comes from the page itself and could pretend; the site can't.
     var label: String { name + "\n" + SiteName.of(address) }
 
-    // MARK: - His list, kept in the app's own folder on the Mac (this and the panel's width are all Drawbridge ever saves)
+    // MARK: - His list, kept in the app's own folder on the Mac (also saved: the panel's width, and what he chose behind the gear)
 
     private static let key = "favourites"
 

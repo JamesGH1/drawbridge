@@ -13,10 +13,13 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
         /// Its place in Safari, counted from 0; not its place here.
         var place: Int
         var isCurrent: Bool
+        var sound = TabSound.none
     }
 
     var picked: ((Row) -> Void)?
     var closed: ((Row) -> Void)?
+    /// He clicked a tab's speaker: muted or not as the row says now.
+    var turned: ((Row) -> Void)?
     /// He dropped a tab somewhere else: the tabs' places in Safari, in the order he wants to see them.
     var arranged: (([Int]) -> Void)?
     /// The pointer moved on the card, came onto it or left it, or something left his hand.
@@ -25,6 +28,9 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
     var isLeaving = false {
         didSet {
             favourites.isLeaving = isLeaving
+            page.isLeaving = isLeaving
+            gear.isPointed = false
+            eachRow { row, _ in row.sign.isMoving = !isLeaving }
             guard isLeaving else { return }
             putBack()
             restsAt = nil
@@ -32,13 +38,25 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
     let favourites = FavouriteGrid()
-    var isHeld: Bool { drag != nil || favourites.isHeld }
+    let page = SettingsPage()
+    /// Beside the gear while its page is out: the version, and how things stand.
+    var about: (() -> String)?
+    /// While a menu is open the panel stays, and the arrows belong to the menu.
+    var hasMenu: Bool { favourites.isHeld }
+    var isHeld: Bool { drag != nil || hasMenu }
     var isDragging: Bool { drag != nil }
 
     private let card = NSVisualEffectView()
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private let note = NSTextField(wrappingLabelWithString: "")
+    private let gear = GearCell()
+    /// Holds the page and hides what of it is not out yet.
+    private let drawer = NSView()
+    private let words = NSTextField(labelWithString: "")
+    private(set) var isPageOut = false
+    /// The strip at the foot where the gear is; the tabs end above it.
+    private static let foot: CGFloat = 34
     private var rows: [Row] = []
 
     override init(frame: NSRect) {
@@ -82,6 +100,17 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
         card.addSubview(scroll)
         card.addSubview(favourites)
         favourites.resized = { [weak self] in self?.needsLayout = true }
+        card.addSubview(gear)
+        gear.clicked = { [weak self] in if let self { self.bring(page: !self.isPageOut) } }
+        page.stirred = { [weak self] in self?.stirred?() }
+        drawer.clipsToBounds = true
+        drawer.addSubview(page)
+        card.addSubview(drawer)
+        words.font = .systemFont(ofSize: 11)
+        words.textColor = .secondaryLabelColor
+        words.lineBreakMode = .byTruncatingTail
+        words.isHidden = true
+        card.addSubview(words)
 
         note.isHidden = true
         note.alignment = .center
@@ -101,12 +130,55 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
         super.layout()
         card.frame = bounds
         card.layer?.borderColor = NSColor.separatorColor.cgColor
-        let top = favourites.height(width: card.bounds.width)
-        favourites.frame = CGRect(x: 0, y: card.bounds.height - top, width: card.bounds.width, height: top)
-        scroll.frame = CGRect(x: 0, y: 0, width: card.bounds.width, height: card.bounds.height - top)
+        arrange { $0.frame = $1 }
+        // Its middle stands under the middles of the tabs' icons.
+        gear.frame = CGRect(x: 15, y: (Self.foot - 26) / 2 + 1, width: 26, height: 26)
+        words.frame = CGRect(x: 47, y: (Self.foot - 14) / 2 + 1, width: max(0, card.bounds.width - 65), height: 14)
         table.tableColumns.first?.width = card.bounds.width
         note.frame = scroll.frame.insetBy(dx: 20, dy: 0).divided(atDistance: 160, from: .maxYEdge).slice
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 14, cornerHeight: 14, transform: nil)
+    }
+
+    /// The favourites, the tabs and the drawer, from the top. In a low window the favourites make room, so that he still sees two tabs or so.
+    private func arrange(_ put: (NSView, CGRect) -> Void) {
+        let all = card.bounds, tall = favourites.height(width: all.width), out = isPageOut ? min(page.height, max(0, all.height - Self.foot)) : 0
+        let top = out > 0 && all.height - Self.foot - out < tall + 84 ? 0 : tall
+        favourites.isHidden = top == 0 && tall > 0
+        favourites.frame = CGRect(x: 0, y: all.height - tall, width: all.width, height: tall)
+        put(scroll, CGRect(x: 0, y: Self.foot + out, width: all.width, height: max(0, all.height - top - Self.foot - out)))
+        put(drawer, CGRect(x: 0, y: Self.foot, width: all.width, height: out))
+        put(page, CGRect(x: 0, y: out - page.height, width: all.width, height: page.height))
+    }
+
+    /// The gear's page comes up under the tabs, or goes. False when it stood that way already.
+    @discardableResult func bring(page isOut: Bool) -> Bool {
+        guard isOut != isPageOut, !(isOut && isLeaving) else { return false }
+        page.bar.letGo()
+        isPageOut = isOut
+        gear.isOpen = isOut
+        words.stringValue = isOut ? about?() ?? "" : ""
+        words.toolTip = words.stringValue
+        words.isHidden = !isOut
+        page.isMoving = isOut
+        if Self.isStill || isLeaving {
+            arrange { $0.frame = $1 }
+        } else {
+            NSAnimationContext.runAnimationGroup {
+                $0.duration = 0.22
+                $0.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
+                arrange { $0.animator().frame = $1 }
+            }
+        }
+        markPointed()
+        return true
+    }
+
+    /// He chose the other place for the speaker: every row has to look again.
+    func placeSigns() {
+        eachRow { row, _ in
+            row.needsLayout = true
+            row.sign.needsLayout = true
+        }
     }
 
     // MARK: - What it shows
@@ -181,13 +253,15 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
         view.fill(rows[row])
         view.light = light(row)
         view.isLifted = drag?.row == row
+        view.sign.isMoving = !isLeaving
         return view
     }
 
     // MARK: - The lit row: under the pointer, or where the arrow keys went
 
     private var marked: Int?
-    private var isOnClose = false
+    /// Which part of the lit row the pointer is on.
+    private var part = TabRow.Part.tab
     /// Where the pointer was when he last used a key. Until it moves, rows that pass under it don't count.
     private var restsAt: CGPoint?
     private var isKeyed: Bool { restsAt != nil && marked != nil }
@@ -196,7 +270,9 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     private func light(_ row: Int) -> TabRow.Light {
         guard row == marked else { return .none }
-        return isKeyed || rows.count < 2 ? .row : isOnClose ? .close : .rowAndClose
+        if isKeyed { return .row }
+        if part == .speaker { return .speaker(hasClose: rows.count > 1) }
+        return rows.count < 2 ? .only : part == .close ? .close : .rowAndClose
     }
 
     private func mark(_ row: Int?, isChosen: Bool = false) {
@@ -217,7 +293,7 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard !isKeyed || card.bounds.contains(onCard) else { return }
         restsAt = nil
         let row = !scroll.isHidden && scroll.frame.contains(onCard) ? table.row(at: point) : -1
-        isOnClose = row >= 0 && TabRow.closeArea(table.frameOfCell(atColumn: 0, row: row)).contains(point)
+        part = row >= 0 ? TabRow.part(at: point, in: table.frameOfCell(atColumn: 0, row: row), sound: rows[row].sound) : .tab
         mark(row >= 0 ? row : nil)
     }
 
@@ -274,14 +350,24 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var shiftedAt: TimeInterval = 0
 
     /// `pressed`: the tab the row stood for when the button went down.
-    fileprivate func click(_ view: TabRow, pressed: Row, closes: Bool) {
+    fileprivate func click(_ view: TabRow, pressed: Row, part: TabRow.Part) {
         let row = table.row(for: view)
         guard !isLeaving, rows.indices.contains(row) else { return }
-        guard closes else { return open(row) }
+        guard part != .tab else { return open(row) }
+        guard rows[row].name == pressed.name, rows[row].place == pressed.place else { return }
+        guard part == .close else { return turn(row) }
         let now = ProcessInfo.processInfo.systemUptime
-        guard rows.count > 1, now - shiftedAt > 0.25, rows[row].name == pressed.name, rows[row].place == pressed.place else { return }
+        guard rows.count > 1, now - shiftedAt > 0.25 else { return }
         shiftedAt = now
         closed?(rows[row])
+    }
+
+    /// Mutes the tab, or gives it its sound back. Shown at once; Safari's own answer follows.
+    private func turn(_ row: Int) {
+        guard rows[row].sound != .none else { return }
+        rows[row].sound = rows[row].sound == .muted ? .playing : .muted
+        eachRow { $0.fill(rows[$1]) }
+        turned?(rows[row])
     }
 
     // MARK: - Dragging a tab
@@ -380,10 +466,19 @@ final class TabList: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-/// One tab: its site's icon, or a coloured letter, and the title; an x while the pointer is on it. It takes its clicks itself: Safari stays the
+/// One tab: its site's icon, or a coloured letter, and the title; an x while the pointer is on it; a sign while it has sound. It takes its clicks itself: Safari stays the
 /// active app, so the click must count the first time, and macOS asks the very view under the pointer whether it does.
 final class TabRow: NSView {
-    enum Light { case none, row, rowAndClose, close, inHand }
+    enum Light: Equatable {
+        case none
+        /// Lit by the keys, wherever the pointer is.
+        case row
+        /// The pointer is on it: on the tab, on its x, on its speaker. The only tab of a window has no x.
+        case rowAndClose, only, close, speaker(hasClose: Bool)
+        case inHand
+    }
+    /// What a click on it means.
+    enum Part { case tab, close, speaker }
 
     fileprivate weak var list: TabList?
     var light = Light.none {
@@ -391,6 +486,7 @@ final class TabRow: NSView {
             guard light != oldValue else { return }
             needsDisplay = true
             needsLayout = true
+            dressSign()
         }
     }
     /// A copy of it is in his hand: nothing is drawn here.
@@ -398,6 +494,7 @@ final class TabRow: NSView {
 
     private let badge = NSTextField(labelWithString: "")
     private let title = NSTextField(labelWithString: "")
+    let sign = SoundSign()
     private var icon: NSImage?
     private var tint = NSColor.gray
     private var shown: TabList.Row?
@@ -411,6 +508,7 @@ final class TabRow: NSView {
         title.maximumNumberOfLines = 1
         addSubview(badge)
         addSubview(title)
+        addSubview(sign)
         setAccessibilityRole(.button)
     }
 
@@ -429,18 +527,49 @@ final class TabRow: NSView {
         title.font = .systemFont(ofSize: 13, weight: row.isCurrent ? .semibold : .regular)
         toolTip = text
         setAccessibilityLabel(text)
+        setAccessibilityValue(row.sound == .none ? nil : row.sound == .muted ? "Muted" : "Playing sound")
         needsDisplay = true
+        needsLayout = true
+        dressSign()
+    }
+
+    private func dressSign() {
+        guard let shown, shown.sound != .none else { return sign.look = nil }
+        let isPointed: Bool, isOnSpeaker: Bool
+        switch light {
+        case .rowAndClose, .only, .close: (isPointed, isOnSpeaker) = (true, false)
+        case .speaker: (isPointed, isOnSpeaker) = (true, true)
+        case .none, .row, .inHand: (isPointed, isOnSpeaker) = (false, false)
+        }
+        // Without an icon: the colour of its letter.
+        let tone = Icons.tone(of: shown.name.site) ?? Tone(hue: Double(tint.hueComponent), saturation: 0.55)
+        sign.look = SoundSign.Look(sound: shown.sound, tone: tone, isPointed: isPointed, isOnSpeaker: isOnSpeaker)
     }
 
     /// Where the x is, and a little around it, in a row that fills `row`.
     static func closeArea(_ row: CGRect) -> CGRect { CGRect(x: row.maxX - 38, y: row.minY + 6, width: 25, height: row.height - 12) }
 
-    private var hasClose: Bool { light == .rowAndClose || light == .close }
+    static func part(at point: CGPoint, in row: CGRect, sound: TabSound) -> Part {
+        closeArea(row).contains(point) ? .close : sound != .none && SoundSign.area(row).contains(point) ? .speaker : .tab
+    }
+
+    private var hasClose: Bool { light == .rowAndClose || light == .close || light == .speaker(hasClose: true) }
+
+    /// The x and the speaker count only where he can see them.
+    private func part(at point: CGPoint) -> Part {
+        switch Self.part(at: point, in: bounds, sound: shown?.sound ?? .none) {
+        case .close where hasClose: .close
+        case .speaker where sign.showsSpeaker: .speaker
+        default: .tab
+        }
+    }
 
     override func layout() {
         super.layout()
         badge.frame = CGRect(x: 18, y: (bounds.height - 15) / 2, width: 20, height: 15)
-        title.frame = CGRect(x: 47, y: (bounds.height - 17) / 2, width: max(0, bounds.width - 47 - (hasClose ? 42 : 18)), height: 17)
+        let left = 47 + (sign.look == nil ? 0 : SoundSign.shift)
+        title.frame = CGRect(x: left, y: (bounds.height - 17) / 2, width: max(0, bounds.width - left - (hasClose ? 42 : 18)), height: 17)
+        sign.frame = CGRect(x: 0, y: 0, width: min(bounds.width, 72), height: bounds.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -481,7 +610,7 @@ final class TabRow: NSView {
 
     // MARK: - Clicks
 
-    private var press: (at: CGPoint, row: TabList.Row, closes: Bool)?
+    private var press: (at: CGPoint, row: TabList.Row, part: Part)?
     private var isDragged = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -490,12 +619,12 @@ final class TabRow: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        press = shown.map { (point, $0, hasClose && Self.closeArea(bounds).contains(point)) }
+        press = shown.map { (point, $0, part(at: point)) }
         isDragged = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let press, !press.closes, !isDragged else { return }
+        guard let press, press.part != .close, !isDragged else { return }
         let point = convert(event.locationInWindow, from: nil)
         // A few points of slip still count as a click.
         guard hypot(point.x - press.at.x, point.y - press.at.y) > 9 else { return }
@@ -508,15 +637,15 @@ final class TabRow: NSView {
         guard !isDragged else { return list?.drop() ?? () }
         let point = convert(event.locationInWindow, from: nil)
         guard let press, bounds.contains(point) else { return }
-        // Pressed on the x and let go beside it, or the other way round: he changed his mind.
-        if press.closes == (hasClose && Self.closeArea(bounds).contains(point)) { list?.click(self, pressed: press.row, closes: press.closes) }
+        // Pressed on the x or the speaker and let go beside it, or the other way round: he changed his mind.
+        if press.part == part(at: point) { list?.click(self, pressed: press.row, part: press.part) }
     }
 
     /// The middle button closes, wherever on the row.
-    override func otherMouseDown(with event: NSEvent) { press = shown.map { (.zero, $0, true) } }
+    override func otherMouseDown(with event: NSEvent) { press = shown.map { (.zero, $0, .close) } }
     override func otherMouseUp(with event: NSEvent) {
         defer { press = nil }
         guard let press, event.buttonNumber == 2, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        list?.click(self, pressed: press.row, closes: true)
+        list?.click(self, pressed: press.row, part: .close)
     }
 }

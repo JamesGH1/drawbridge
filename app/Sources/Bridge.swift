@@ -6,6 +6,7 @@ final class Bridge {
 
     private let panel = Panel()
     private let keys = Keys()
+    let sound = Sound()
     private let queue = DispatchQueue(label: "safari", qos: .userInteractive)
     /// Of its own: macOS sometimes never answers this question, and that must not hold up the others.
     private let permissionQueue = DispatchQueue(label: "permission")
@@ -27,6 +28,8 @@ final class Bridge {
     private var reveal = Reveal()
     /// The front window's tabs, and only while Safari is in front: no titles are kept longer than needed.
     private var known: (id: Int, tabs: Safari.Tabs)?
+    /// Which of them have sound, as the extension said last; dropped with them.
+    private var heard: (id: Int, report: SoundReport)?
     /// The order James dragged the tabs into, for each window where he did.
     private var orders: [Int: TabOrder] = [:]
     /// How wide he pulled the panel; nil: never.
@@ -45,7 +48,7 @@ final class Bridge {
     private var gotNoTabs = false
     private var pendingPick: DispatchWorkItem?
 
-    func start() {
+    func start(version: String) {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.activeSpaceDidChangeNotification] {
@@ -54,6 +57,11 @@ final class Bridge {
         panel.list.picked = { [weak self] in self?.pick($0) }
         panel.list.closed = { [weak self] in self?.close($0) }
         panel.list.arranged = { [weak self] in self?.arrange($0) }
+        panel.list.turned = { [weak self] in self?.turn($0) }
+        sound.heard = { [weak self] in self?.hear($0, window: $1) }
+        sound.start()
+        Chime.prepare()
+        openGear(version: version)
         // The watch outside sees no movement over the app's own panel, so the panel tells itself.
         panel.list.stirred = { [weak self] in self?.look() }
         panel.list.favourites.stirred = { [weak self] in self?.look() }
@@ -62,6 +70,31 @@ final class Bridge {
         panel.list.favourites.picked = { [weak self] in self?.visit($0) }
         panel.list.favourites.wantsPage = { [weak self] in self?.addPage() }
         wake()
+    }
+
+    /// The page behind the gear: what he chose before, and what he chooses now.
+    private func openGear(version: String) {
+        let page = panel.list.page
+        Chime.loudness = Choices.loudness()
+        SoundSign.place = Choices.place()
+        page.fill(loudness: Chime.loudness)
+        page.fill(place: SoundSign.place)
+        page.loudened = {
+            Chime.loudness = $0
+            Chime.play(isMuted: true)
+            Choices.save(loudness: $0)
+        }
+        page.placed = { [weak self] in
+            SoundSign.place = $0
+            self?.panel.list.placeSigns()
+            Choices.save(place: $0)
+        }
+        page.wantsSwitch = { [weak self] in self?.sound.showSwitch() }
+        panel.list.about = { [weak self] in
+            guard let self else { return "" }
+            page.isOff = self.sound.state == .off
+            return "\(version)  ·  \(self.sound.trouble ?? self.status)"
+        }
     }
 
     /// One line for the menu, so that "nothing happens" has a reason James can read out.
@@ -96,6 +129,7 @@ final class Bridge {
             }) { monitors.append(outside) }
         }
         nameKeys()
+        sound.recheck()
         // James may have changed the permission in System Settings meanwhile: the next question finds out.
         if !isWaitingForPermission {
             isAllowed = true
@@ -124,6 +158,7 @@ final class Bridge {
 
     private func forgetTabs() {
         known = nil
+        heard = nil
         panel.list.forget()
     }
 
@@ -179,7 +214,11 @@ final class Bridge {
         // is far from the edge, and after every click, which is how windows are moved.
         if !reveal.isOut {
             let isNear = window.map { pointer.x < $0.layout.strip.maxX + 250 } ?? false
-            if rereadsWindow || now - windowReadAt > (isNear ? 0.4 : 1.5) { readWindow() }
+            if rereadsWindow || now - windowReadAt > (isNear ? 0.4 : 1.5) {
+                readWindow()
+                // Asked before the panel comes, so that it comes with its signs.
+                if isNear { askSound() }
+            }
         }
         guard let window else {
             reveal.reset()
@@ -213,6 +252,8 @@ final class Bridge {
         cameAt = Self.now
         startPulse()
         askTabs()
+        askSound()
+        if sound.state == .off { sound.recheck() }  // he may have switched it on a moment ago
     }
 
     private func startClock() {
@@ -246,6 +287,7 @@ final class Bridge {
         guard reveal.isOut else { return }
         nameKeys()
         guard !panel.isHeld else { return }
+        askSound()
         if window.layout != before?.layout { panel.place(window.layout) }
         // Fresh titles while James is at the panel; seldom when the pointer just rests there.
         beats += 1
@@ -258,6 +300,7 @@ final class Bridge {
         stopClock()
         pulse?.invalidate()
         pulse = nil
+        sound.rest()
     }
 
     // MARK: - Safari's window and tabs
@@ -347,7 +390,11 @@ final class Bridge {
 
     /// How the tabs of the front window stand now.
     private func learn(_ tabs: Safari.Tabs, window id: Int) {
+        let isNews = known?.id != id || known?.tabs != tabs
         known = (id, tabs)
+        // Another tab came in front: the signs stay on their tabs until the extension has spoken again.
+        if heard?.id == id { heard?.report.move(front: tabs.current) }
+        if isNews { askSound(isNews: true) }
         orders[id]?.follow(tabs.titles.map(\.hashValue))
         guard reveal.isOut else { return }
         show(scrolls: false)
@@ -358,7 +405,39 @@ final class Bridge {
     private func show(scrolls: Bool) {
         guard let known else { return }
         let names = known.tabs.names, places = orders[known.id]?.places ?? Array(names.indices)
-        panel.list.show(places.map { TabList.Row(name: names[$0], place: $0, isCurrent: $0 == known.tabs.current) }, scrolls: scrolls)
+        // Only when it speaks of exactly these tabs: rather no sign than one on the wrong tab.
+        let sounds = heard.flatMap { $0.id == known.id && $0.report.fits(count: names.count, current: known.tabs.current) ? $0.report : nil }
+        panel.list.show(places.map { TabList.Row(name: names[$0], place: $0, isCurrent: $0 == known.tabs.current, sound: sounds?[$0] ?? .none) }, scrolls: scrolls)
+    }
+
+    // MARK: - Sound
+
+    private func askSound(isNews: Bool = false) {
+        // Safari must be there: the message would start it.
+        guard !monitors.isEmpty, let id = window?.id, let pid, NSRunningApplication(processIdentifier: pid)?.isTerminated == false else { return }
+        if sound.isSilent, heard != nil {
+            heard = nil
+            if reveal.isOut, !panel.isHeld { show(scrolls: false) }
+        }
+        sound.ask(window: id, isNews: isNews)
+    }
+
+    private func hear(_ report: SoundReport, window id: Int) {
+        // Safari is no longer in front, or another window is.
+        guard !monitors.isEmpty, window?.id == id else { return }
+        if let known, known.id == id, !report.fits(count: known.tabs.titles.count, current: known.tabs.current) { return }
+        heard = (id, report)
+        if reveal.isOut, !panel.isHeld { show(scrolls: false) }
+    }
+
+    /// He clicked a speaker. The row shows it already.
+    private func turn(_ row: TabList.Row) {
+        // The panel's first moment: the click was meant for the page.
+        guard let known, let heard, heard.id == known.id, window?.id == known.id, let id = heard.report.id(row.place), Self.now - cameAt > 0.25 else { return show(scrolls: false) }
+        let isMuted = row.sound == .muted
+        Chime.play(isMuted: isMuted)
+        self.heard?.report.turn(row.place, muted: isMuted)
+        sound.mute(id, to: isMuted, window: known.id)
     }
 
     private func pick(_ row: TabList.Row) {
@@ -419,7 +498,7 @@ final class Bridge {
     private func nameKeys() {
         var wanted: Set<Keys.Key> = monitors.isEmpty ? [] : [.callDown, .callUp]
         // An open menu needs the arrows itself.
-        if !wanted.isEmpty, reveal.isOut, let window, !panel.list.favourites.isHeld,
+        if !wanted.isEmpty, reveal.isOut, let window, !panel.list.hasMenu,
            reveal.isCalled || panel.isHeld || window.layout.panel.contains(Pointer.place()) {
             wanted.formUnion([.down, .up, .leave])
             if panel.list.isChosen { wanted.insert(.open) }

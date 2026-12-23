@@ -77,20 +77,20 @@ final class Panel: NSPanel {
         edge.letGo()
     }
 
-    /// Esc with something in his hand: the edge or a tab goes back to where it was. False when his hand was empty.
+    /// Esc with something in his hand: the edge, a tab or the slider goes back to where it was; else the gear's page goes. False when there was nothing of it.
     func putBack() -> Bool {
-        guard isPulled, let layout else { return list.putBack() }
+        guard isPulled, let layout else { return list.putBack() || list.page.bar.letGo() || list.bring(page: false) }
         place(layout)
         return true
     }
 
     func come() {
-        list.isLeaving = false
         let hidden = isVisible ? nil : -frame.width
         if let hidden {
             set(hidden)
             orderFrontRegardless()
         }
+        list.isLeaving = false  // now that it is on the screen: the signs begin to move
         move(from: hidden, to: 0, seconds: 0.26, curve: CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1))
     }
 
@@ -98,8 +98,13 @@ final class Panel: NSPanel {
         endPull()
         list.isLeaving = true
         move(from: nil, to: -frame.width, seconds: 0.18, curve: CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)) { [weak self] in
-            self?.orderOut(nil)
+            self?.hide()
         }
+    }
+
+    private func hide() {
+        orderOut(nil)
+        list.bring(page: false)
     }
 
     func vanish() {
@@ -107,7 +112,7 @@ final class Panel: NSPanel {
         list.isLeaving = true
         turn += 1
         stage.layer?.removeAllAnimations()
-        orderOut(nil)
+        hide()
     }
 
     /// Counts the slides, so an interrupted "leave" can't hide a panel that is already coming back.

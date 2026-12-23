@@ -5,5 +5,6 @@
 	<key>com.apple.security.app-sandbox</key><true/>
 	<key>com.apple.security.automation.apple-events</key><true/>
 	<key>com.apple.security.temporary-exception.apple-events</key><array><string>com.apple.Safari</string></array>
+	<key>com.apple.security.temporary-exception.mach-register.global-name</key><array><string>com.james.drawbridge.mailbox</string></array>
 </dict>
 </plist>

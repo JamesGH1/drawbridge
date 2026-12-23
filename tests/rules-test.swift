@@ -120,6 +120,56 @@ func check(_ name: String, _ ok: Bool) { if !ok { failures += 1; print("FAILED: 
         check("the first favourites are good addresses", !Favourite.packed.isEmpty && Favourite.packed.allSatisfy { Favourite.page(title: $0.name, address: $0.address) == $0 })
         check("drag forward and back", moving([1, 2, 3, 4], from: 0, to: 2) == [2, 3, 1, 4] && moving([1, 2, 3, 4], from: 3, to: 1) == [1, 4, 2, 3])
         check("drag to nowhere", moving([1, 2], from: 0, to: 5) == [1, 2])
+        // What the extension may say
+        let said: [String: Any] = ["ask": 7, "ids": [11, 12, 13, 14, 15], "current": 1, "playing": [2, 4], "muted": [0, 4]]
+        var report = SoundReport(said)
+        check("a report: playing, muted, both, quiet", report?[2] == .playing && report?[0] == .muted && report?[4] == .muted && report?[3] == TabSound.none)
+        check("Safari's own number for a tab", report?.id(2) == 13 && report?.id(5) == nil)
+        check("it fits these tabs only", report!.fits(count: 5, current: 1) && !report!.fits(count: 6, current: 1) && !report!.fits(count: 5, current: 2) && report!.fits(count: 5, current: nil))
+        report!.turn(2, muted: true); report!.turn(4, muted: false)
+        check("his click shows at once", report![2] == .muted && report![4] == .playing)
+        report!.move(front: 3); report!.move(front: 99); report!.move(front: nil)
+        check("another tab in front: the signs stay", report!.fits(count: 5, current: 3) && report![2] == .muted)
+        func with(_ key: String, _ value: Any) -> SoundReport? { SoundReport(said.merging([key: value]) { $1 }) }
+        check("numbers only: no words get through", with("title", "Inbox") == nil && with("playing", ["Inbox"]) == nil && with("current", "https://a.b") == nil && with("ids", ["a", "b", "c", "d", "e"]) == nil && SoundReport("x") == nil && SoundReport(nil) == nil)
+        check("no number out of range", with("playing", [5]) == nil && with("muted", [-1]) == nil && with("current", 5) == nil && with("ids", [1, 1, 2, 3, 4]) == nil)
+        check("a window without tabs", SoundReport(["ask": 1, "ids": [Int](), "current": -1, "playing": [Int](), "muted": [Int]()])?.fits(count: 3, current: 0) == false)
+        check("the way through the mailbox changes nothing", report == (try? JSONDecoder().decode(SoundReport.self, from: JSONEncoder().encode(report!))))
+
+        // Which answers count
+        var asked = Questions()
+        let one = asked.next(window: 5, now: 0), two = asked.next(window: 5, now: 0.5)
+        check("an answer counts, also a late one, and one that comes twice", asked.takes(one) && asked.takes(two) && asked.takes(two))
+        check("an older one after a newer one doesn't", !asked.takes(one))
+        check("nor one that was never asked", !asked.takes(99))
+        let before = asked.next(window: 5, now: 1), click = asked.next(window: 5, isClick: true, now: 1)
+        check("from before his click: no longer", !asked.takes(before) && asked.takes(click))
+        let here = asked.next(window: 5, now: 2), there = asked.next(window: 6, now: 2)
+        check("about another window: no longer", !asked.takes(here) && asked.takes(there) && asked.window == 6)
+        check("asked again now and then, at once in another window", !asked.isDue(window: 6, now: 3.9) && asked.isDue(window: 6, now: 4) && asked.isDue(window: 7, now: 2.1))
+        _ = asked.next(window: 6, now: 10); _ = asked.next(window: 6, now: 12)
+        check("silence is noticed, from the first question without an answer", !asked.isSilent(now: 13.9) && asked.isSilent(now: 14))
+        asked.rest()
+        check("nobody asks: no silence", !asked.isSilent(now: 99))
+        check("and it is over with the next answer", asked.takes(asked.next(window: 6, now: 100)) && !asked.isSilent(now: 200))
+
+        // A site's own colour
+        func icon(_ parts: [([UInt8], Int)]) -> Tone { Tone(pixels: parts.flatMap { Array(repeating: $0.0, count: $0.1) }.flatMap { $0 }) }
+        let red = icon([([255, 255, 255, 255], 700), ([255, 0, 51, 255], 300)]), blue = icon([([0, 0, 0, 0], 500), ([23, 103, 206, 255], 500)])
+        check("the colour in a white icon", red.hue > 0.93 && red.saturation > 0.9)
+        check("nothing counts where the icon is clear", abs(blue.hue - 0.594) < 0.02)
+        check("half clear pixels keep their hue", abs(icon([([12, 52, 103, 128], 400)]).hue - 0.594) < 0.02)
+        check("black and white: grey", icon([([255, 255, 255, 255], 500), ([20, 20, 22, 255], 500)]).saturation == 0)
+        check("the stronger of two", abs(icon([([30, 215, 96, 255], 700), ([255, 0, 0, 255], 300)]).hue - 0.39) < 0.03)
+        for n in 0..<48 {
+            for tone in [Tone(hue: Double(n) / 48, saturation: 0.8), Tone(hue: Double(n) / 48, saturation: 0.3), Tone(hue: 0, saturation: 0)] {
+                for use in [Tone.Use.onDark, .onLight, .behindWhite] {
+                    let colour = tone.colour(use)
+                    if abs(Tone.luminance(colour) - use.rawValue) > 0.01 || !colour.allSatisfy((0...1).contains) { check("hue \(n) is as light as it should be \(use)", false) }
+                }
+            }
+        }
+        check("white on a tile is easy to read", 1.05 / (Tone.Use.behindWhite.rawValue + 0.05) > 4.5)
         check("colour in range", (0..<360).contains(Badge(title: "Ünïcödé 漢字 🎉").colour))
         print(failures == 0 ? "tests passed" : "\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)

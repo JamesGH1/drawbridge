@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "name": "Drawbridge",
+  "version": "0.6",
+  "description": "Tells Drawbridge which tab plays sound, and mutes one when you click its speaker. It has no access to any website.",
+  "permissions": ["nativeMessaging"],
+  "content_security_policy": "default-src 'none'; script-src 'self'",
+  "background": { "scripts": ["background.js"], "persistent": true }
+}

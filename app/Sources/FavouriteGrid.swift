@@ -286,3 +286,27 @@ final class PlusCell: GridCell {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { clicked?() }
     }
 }
+
+/// Apple's own gear, at the panel's lower left. It brings up the settings and puts them away.
+final class GearCell: GridCell {
+    var clicked: (() -> Void)?
+    var isOpen = false { didSet { needsDisplay = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        toolTip = "Settings"
+        setAccessibilityLabel("Settings")
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        Symbol.draw(isOpen ? "gearshape.fill" : "gearshape", size: 14, colour: isPointed || isOpen ? .labelColor : .secondaryLabelColor, at: CGPoint(x: bounds.midX, y: bounds.midY))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        // Only the first click of a double one, or it would go as it came.
+        if event.clickCount < 2, bounds.contains(convert(event.locationInWindow, from: nil)) { clicked?() }
+    }
+}

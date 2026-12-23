@@ -10,8 +10,10 @@ import AppKit
     static var list: TabList { panel.list }
     static var place = CGPoint(x: -500, y: -500), isDown = false
 
-    static func rows(_ names: [String], current: Int = 0) -> [TabList.Row] {
-        names.enumerated().map { TabList.Row(name: TabName(title: $1, site: ""), place: $0, isCurrent: $0 == current) }
+    static func rows(_ names: [String], current: Int = 0, playing: Set<Int> = [], muted: Set<Int> = []) -> [TabList.Row] {
+        names.enumerated().map {
+            TabList.Row(name: TabName(title: $1, site: ""), place: $0, isCurrent: $0 == current, sound: muted.contains($0) ? .muted : playing.contains($0) ? .playing : .none)
+        }
     }
 
     static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] { ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) } }
@@ -103,7 +105,170 @@ import AppKit
         check("all others", titles() == ["x", "y"])
         list.show(rows(["x"]), scrolls: false)
         point(at: middle(row("x")))
-        check("the last tab has no x", row("x").light == .row)
+        check("the last tab has no x", row("x").light == .only)
+
+        // Sound: the speaker mutes, wherever it is, and nothing else does
+        var turned: [TabList.Row] = []
+        list.turned = { turned.append($0) }
+        for speaker in [SoundSign.Place.onTheIcon, .beforeTheTitle] {
+            SoundSign.place = speaker
+            (picked, closed, turned) = ([], [], [])
+            func onSpeaker(_ title: String) -> CGPoint {
+                _ = titles()
+                let view = row(title), box = view.convert(SoundSign.area(view.bounds), to: nil)
+                return panel.convertPoint(toScreen: CGPoint(x: box.midX, y: box.midY))
+            }
+            list.show(rows(names, playing: [1, 2]), scrolls: false)
+            settle(0.3)
+            check("only tabs with sound wear the sign", names.map { row($0).sign.look?.sound } == [nil, .playing, .playing, nil, nil])
+            point(at: middle(row("b")))
+            check("pointed at the tab: the sign knows", row("b").sign.look?.isPointed == true && row("b").sign.look?.isOnSpeaker == false && row("c").sign.look?.isPointed == false)
+            point(at: onSpeaker("b"))
+            check("on the speaker, and the x is still there", row("b").light == .speaker(hasClose: true) && row("b").sign.look?.isOnSpeaker == true)
+            check("the sign lets the click through to the row", under() === row("b"))
+            press(row("b")); letGo(row("b"))
+            check("a click mutes, and does nothing else", turned.map(\.place) == [1] && turned.last?.sound == .muted && picked.isEmpty && closed.isEmpty && row("b").sign.look?.sound == .muted)
+            press(row("b")); letGo(row("b"))
+            check("the next click, right after it, gives the sound back", turned.count == 2 && turned.last?.sound == .playing && row("b").sign.look?.sound == .playing)
+            press(row("b")); point(at: middle(row("b"))); letGo(row("b"))
+            check("pressed on the speaker, let go beside it: nothing", turned.count == 2 && picked.isEmpty)
+            press(row("b")); point(at: onSpeaker("b")); letGo(row("b"))
+            check("and the other way round", turned.count == 2 && picked.isEmpty)
+            press(row("b"))
+            list.show(rows(["new", "b", "c", "d", "e"], playing: [1, 2]).map { var row = $0; row.name.title = row.name.title == "b" ? "another" : row.name.title; return row }, scrolls: false)
+            letGo(under()!)
+            check("another tab came under the button: it is left alone", turned.count == 2)
+            list.show(rows(names, playing: [1, 2]), scrolls: false)
+            point(at: onSpeaker("d")); press(row("d")); letGo(row("d"))
+            check("a quiet tab has no speaker: the click opens it", turned.count == 2 && picked == [3])
+            point(at: middle(row("b"), fromRight: 26)); press(row("b")); letGo(row("b"))
+            check("the x of a tab with sound closes", closed == [1] && turned.count == 2)
+            settle(0.3)
+            list.show(rows(["b"], playing: [0]), scrolls: false)
+            point(at: onSpeaker("b"))
+            check("the only tab: a speaker, no x", row("b").light == .speaker(hasClose: false))
+            press(row("b")); letGo(row("b"))
+            check("and it mutes", turned.count == 3)
+            point(at: middle(row("b")))
+            check("pointed at anywhere, its speaker shows", row("b").sign.look?.isPointed == true)
+            list.show(rows(names, playing: [1]), scrolls: false)
+            list.step(1); list.step(-9)
+            for _ in 0..<1 { list.step(1) }  // the keys light the second tab while the pointer rests on its icon
+            place = onSpeaker("b")
+            list.step(-1); list.step(1)
+            press(row("b")); letGo(row("b"))
+            check("lit by the keys: a click on the icon mutes only where the speaker can be seen", turned.count == (speaker == .onTheIcon ? 3 : 4))
+            picked = [3]; turned = Array(turned.prefix(3))
+            place = CGPoint(x: -500, y: -500); list.mouseMoved(with: event(.mouseMoved))
+            list.show(rows(names, playing: [1]), scrolls: false)
+            _ = titles()
+            point(at: onSpeaker("b"))
+            let taken = row("b")
+            press(taken)
+            for step in 1...12 { move(taken, to: CGPoint(x: place.x, y: place.y - CGFloat(step))) }
+            check("he can take the tab by its speaker", list.isDragging)
+            letGo(taken)
+            check("a drag mutes nothing", turned.count == 3 && !list.isDragging)
+        }
+        SoundSign.place = .onTheIcon
+        (picked, closed, arranged) = ([2], [3, 4], [])
+        settle(0.3)
+
+        // The gear
+        let gear = all(GearCell.self, in: list)[0]
+        func middleOf(_ view: NSView) -> CGPoint { let box = view.convert(view.bounds, to: nil); return panel.convertPoint(toScreen: CGPoint(x: box.midX, y: box.midY)) }
+        list.show(rows((0..<60).map { "tab \($0)" }), scrolls: false)
+        settle()
+        point(at: middleOf(gear))
+        check("the gear stands free, whatever lies behind", under() === gear && gear.acceptsFirstMouse(for: nil) && all(TabRow.self, in: list).allSatisfy { $0.light == .none })
+        check("under the tabs' icons", abs(gear.convert(gear.bounds, to: list).midX - 28) < 0.5)
+        let page = list.page, table = all(NSScrollView.self, in: list)[0]
+        var loudened: [Double] = [], placed: [SoundSign.Place] = []
+        page.loudened = { loudened.append($0) }
+        page.placed = { placed.append($0); SoundSign.place = $0; list.placeSigns() }
+        list.about = { "how things stand" }
+        page.fill(loudness: 0.6)
+        page.fill(place: .onTheIcon)
+        list.show(rows(names, playing: [1]), scrolls: false)
+        let before = table.frame
+        press(gear); letGo(gear)
+        settle()
+        check("the gear brings its page up, and the tabs stay above it", list.isPageOut && gear.isOpen && table.frame.minY == before.minY + page.height && table.frame.maxY == before.maxY && titles() == names)
+        check("beside it stands how things are", all(NSTextField.self, in: list).contains { $0.stringValue == "how things stand" && !$0.isHidden })
+        check("the page says what is chosen", page.rows.map(\.isChosen) == [true, false] && page.bar.level == 0.6)
+
+        func onBar(_ part: CGFloat) -> CGPoint { let box = page.bar.convert(page.bar.bounds, to: nil); return panel.convertPoint(toScreen: CGPoint(x: box.minX + 26 + 11 + (box.width - 54 - 22) * part, y: box.midY)) }
+        point(at: onBar(0.3))
+        check("the slider takes the click itself, the first one too", under() === page.bar && page.bar.acceptsFirstMouse(for: nil))
+        press(page.bar)
+        check("pressed: it goes to the pointer, and nothing is saved yet", page.bar.level == 0.3 && loudened.isEmpty)
+        move(page.bar, to: onBar(0.8))
+        move(page.bar, to: CGPoint(x: place.x + 900, y: place.y))
+        check("no louder than full", page.bar.level == 1)
+        move(page.bar, to: onBar(0.8)); letGo(page.bar)
+        check("he lets go: told once", loudened == [0.8])
+        press(page.bar); move(page.bar, to: onBar(0.01)); letGo(page.bar)
+        check("at the left end it is silent", loudened == [0.8, 0])
+
+        page.fill(loudness: 0.4)
+        point(at: onBar(0.4)); press(page.bar); move(page.bar, to: onBar(0.9))
+        check("the slider is in his hand, and names no keys for that", page.bar.isHeld && !panel.isHeld && page.bar.level == 0.9)
+        check("Esc puts the slider back, and only that", panel.putBack() && page.bar.level == 0.4 && !page.bar.isHeld && list.isPageOut)
+        move(page.bar, to: onBar(0.7)); letGo(page.bar)
+        check("and the rest of that pull does nothing", loudened == [0.8, 0] && page.bar.level == 0.4)
+
+        let other = page.rows[1]
+        point(at: middle(other))
+        check("the other place takes the click itself, on its words too", under() === other && other.acceptsFirstMouse(for: nil))
+        press(other); letGo(other)
+        settle(0.05)
+        check("chosen, and told", placed == [.beforeTheTitle] && page.rows.map(\.isChosen) == [false, true])
+        check("the tabs show it at once: the title makes room", all(NSTextField.self, in: row("b")).contains { $0.stringValue == "b" && $0.frame.minX == 47 + SoundSign.shift } && SoundSign.shift > 0)
+        press(other); point(at: middle(row("a"))); letGo(other)
+        check("pressed there, let go elsewhere: nothing", placed.count == 1)
+        point(at: middle(page.rows[0])); press(page.rows[0]); letGo(page.rows[0])
+        check("and back", placed == [.beforeTheTitle, .onTheIcon] && SoundSign.place == .onTheIcon)
+        picked = []
+        point(at: middle(row("c"))); press(row("c")); letGo(row("c"))
+        check("the tabs above it still open", picked == [2])
+
+        check("Esc puts the page away, and only that", panel.putBack() && !list.isPageOut && !panel.putBack())
+        settle()
+        check("the tabs have their room back", table.frame == before && titles() == names)
+        point(at: CGPoint(x: onBar(0.5).x, y: middleOf(gear).y + 40))
+        check("nothing of the page is left under the pointer", !(under() is LoudnessBar || under() is PlaceRow))
+        list.bring(page: true); settle()
+        point(at: onBar(0.4)); press(page.bar); move(page.bar, to: onBar(0.9))
+        panel.vanish()
+        letGo(page.bar)
+        check("the panel goes with the slider in his hand: its page too, and nothing is changed", !list.isPageOut && !page.bar.isHeld && loudened == [0.8, 0] && page.bar.level == 0.4)
+        check("it doesn't come while the panel leaves", !list.bring(page: true))
+        list.isLeaving = false
+        list.bring(page: true); settle()
+        point(at: middle(page.rows[1])); press(page.rows[1])
+        list.isLeaving = true
+        check("while the panel leaves the page takes no click", !(under() is PlaceRow))
+        letGo(page.rows[1])
+        check("nor the end of one", placed.count == 2)
+        list.isLeaving = false
+        list.bring(page: false); settle()
+        point(at: middleOf(gear)); press(gear); letGo(gear); isDown = true; gear.mouseDown(with: event(.leftMouseDown, clicks: 2)); isDown = false; gear.mouseUp(with: event(.leftMouseUp, clicks: 2))
+        check("a double click on the gear brings the page, and it stays", list.isPageOut)
+        list.bring(page: false); settle()
+        for height in [300, 350] as [CGFloat] {
+            panel.place(Layout.over(window: CGRect(x: 0, y: 0, width: 1728, height: height), screen: screen)!)
+            list.bring(page: true); settle()
+            check("low windows: room for two tabs, or none of the favourites", table.frame.height >= 84 || list.favourites.isHidden)
+            list.bring(page: false); settle()
+        }
+        panel.place(Layout.over(window: CGRect(x: 0, y: 0, width: 1728, height: 300), screen: screen)!)
+        list.bring(page: true); settle()
+        check("a low window: the favourites make room", list.favourites.isHidden && table.frame.height > 0 && table.frame.minY >= page.height)
+        list.bring(page: false); settle()
+        check("and come back", !list.favourites.isHidden)
+        panel.place(layout(nil))
+        (picked, closed) = ([2], [3, 4])
+        list.show(rows(names), scrolls: false)
 
         // Dragging
         list.show(rows(names), scrolls: false)
